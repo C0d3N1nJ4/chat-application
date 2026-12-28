@@ -1,276 +1,228 @@
 # Chat Application
 
-A WebSocket chat application built with **Spring Boot 4.0** and **Kotlin**.
+A real-time public and private chat application built with Kotlin and Spring Boot. Users sign in with GitHub and exchange messages over WebSocket/STOMP. SQLite stores messages and user identities; Redis is an optional cache for recent public chat history.
 
 ## Features
 
-- ✅ Real-time messaging via WebSocket
-- ✅ Built with Kotlin for type safety and conciseness
-- ✅ Spring Boot with reactive capabilities
-- ✅ Clean separation of concerns (Controller, Config, Message models)
-- ✅ Persistent message history in SQLite with a Redis cache
-- ✅ GitHub sign-in and durable private conversations
-- ✅ Responsive web UI with separate CSS styling
+- GitHub OAuth2 sign-in and sign-out.
+- A shared public chat with join notifications.
+- Private, one-to-one conversations with users who have signed in previously, including offline recipients.
+- Persistent public and private message history in SQLite.
+- Redis-backed public history caching with SQLite fallback.
+- Server-derived sender identity, authenticated messaging destinations and CSRF protection.
+- Browser-based chat UI with conversation selection, timestamps, history deduplication and error messages.
 
-## Architecture
+## Technology stack
 
-- **Backend**: Spring Boot 4.0 + Kotlin
-- **Frontend**: Thymeleaf templates + HTML/CSS/JavaScript
-- **WebSocket**: SockJS + STOMP protocol
-- **Database**: SQLite (durable storage), Redis (recent-history cache)
-- **Build**: Gradle
+| Technology | Version / role |
+| --- | --- |
+| Spring Boot | 4.0.0; servlet-based Spring MVC, embedded Tomcat, WebSocket and Security |
+| Kotlin | 2.2.0 |
+| Java | JDK 25 build toolchain; Java and Kotlin target JVM 22 |
+| Gradle | JDK 25-compatible Gradle 9.x; no Gradle wrapper is included |
+| SQLite JDBC | 3.50.3.0 |
+| Redis | 7.4-alpine in the optional Docker Compose service |
+| Thymeleaf | Server-rendered HTML |
+| SockJS client / STOMP.js | 1.3.0 / 2.3.3, loaded from cdnjs |
+| JUnit | JUnit Platform via Spring Boot test dependencies |
 
-The project is organized by feature with simple layers:
+## Getting started
 
-- Controllers handle HTTP and WebSocket requests.
-- `MessageService` coordinates message persistence, timestamps, and history reads.
-- `MessageRepository` contains SQLite queries.
-- `MessageHistoryCache` handles Redis caching and cache-failure fallback.
+### Prerequisites
 
-The dependency flow is **Controller → Service → Repository / Cache**. Public
-messaging, private conversations, and user accounts live in the `message`,
-`conversation`, and `user` packages. Page routing lives in `web` and shared
-security and WebSocket configuration lives in `config`.
+- JDK 25 and a compatible Gradle installation on your PATH.
+- A GitHub account and OAuth App credentials.
+- Internet access for dependencies, GitHub sign-in and the browser-side CDN scripts.
+- Optional: Docker with Docker Compose, or an existing Redis server.
+- Optional: Node.js 18+ to run the JavaScript tests.
 
-## Project Structure
-
-```
-src/
-├── main/
-│   ├── kotlin/com/chat/
-│   │   ├── ChatApplication.kt       # Main Spring Boot application
-│   │   ├── web/
-│   │   │   └── HomeController.kt    # Index page routing
-│   │   ├── config/
-│   │   │   ├── SecurityConfig.kt    # GitHub OAuth login
-│   │   │   ├── WebSocketSecurityConfig.kt # STOMP authorization and CSRF
-│   │   │   ├── WebSocketSessionLifecycle.kt # Close sockets on logout/session expiry
-│   │   │   ├── MessageErrorHandler.kt # Per-session messaging errors
-│   │   │   └── WebSocketConfig.kt   # WebSocket configuration
-│   │   ├── user/                   # GitHub account directory and session API
-│   │   ├── conversation/           # Private messages, service, repository, endpoints
-│   │   └── message/
-│   │       ├── Message.kt           # Message model
-│   │       ├── MessageType.kt       # Chat and presence event types
-│   │       ├── MessageController.kt # WebSocket endpoints
-│   │       ├── MessageService.kt    # Persistence and history coordination
-│   │       ├── MessageRepository.kt # SQLite persistence
-│   │       ├── MessageHistoryCache.kt # Redis history caching
-│   │       └── MessageHistoryController.kt # History HTTP endpoint
-│   └── resources/
-│       ├── templates/
-│       │   ├── index.html           # Web UI
-│       │   └── login.html           # GitHub sign-in page
-│       ├── static/
-│       │   ├── styles.css           # Stylesheet
-│       │   └── main.js              # Client-side logic
-│       ├── schema.sql               # SQLite schema initialization
-│       └── application.properties   # Configuration
-└── test/
-    ├── kotlin/                     # Unit and integration tests
-    └── javascript/                 # Client history tests
-```
-
-## Pre-conditions
-
-Before running this project, ensure you have:
-
-- **JDK 25** (required by the Gradle Java toolchain)
-- **Gradle 9.x** installed globally
-- **Docker Compose** for the optional local Redis cache, or an existing Redis server
-- Linux/macOS or WSL on Windows
-
-### Recommended Setup
+Set your Java environment if needed:
 
 ```bash
 export JAVA_HOME=/path/to/java-25
-export PATH=$JAVA_HOME/bin:$PATH
+export PATH="$JAVA_HOME/bin:$PATH"
 ```
 
-## Running the Application
+Clone the repository:
+
+```bash
+git clone https://github.com/C0d3N1nJ4/chat-application.git
+cd chat-application
+```
 
 ### Configure GitHub sign-in
 
-Chat pages, history endpoints, and WebSocket connections require login.
-Unauthenticated visitors are redirected to `/login`, where they can select
-**Sign in with GitHub**. This page also displays sign-in failures and sign-out
-confirmation; the login page and its stylesheet are publicly accessible.
-Create a GitHub OAuth App under **GitHub Settings > Developer settings > OAuth Apps**:
+Create a GitHub OAuth App under **Settings > Developer settings > OAuth Apps** using:
 
 - Homepage URL: `http://localhost:8080`
 - Authorization callback URL: `http://localhost:8080/login/oauth2/code/github`
 
-Set these environment variables before starting the application:
+Set the OAuth credentials before starting the application:
 
 ```bash
 export GH_OAUTH_CLIENT_ID='your-client-id'
 export GH_OAUTH_CLIENT_SECRET='your-client-secret'
 ```
 
-Use Codespaces secrets named `GH_OAUTH_CLIENT_ID` and `GH_OAUTH_CLIENT_SECRET`
-for credentials in a Codespace; never commit them. GitHub reserves the `GITHUB_`
-prefix, so secret names must not start with it.
-For Codespaces, register the forwarded HTTPS URL in your OAuth App and explicitly
-set the matching callback URL:
+These environment variables are required for normal application startup. Never commit your credentials. In GitHub Codespaces, save them as Codespaces secrets using the same names.
+
+For Codespaces or another reverse-proxy deployment, register the externally accessible callback URL in the OAuth App. Set the exact matching URL, for example:
 
 ```bash
 export GH_OAUTH_REDIRECT_URI='https://YOUR-CODESPACE-8080.app.github.dev/login/oauth2/code/github'
 ```
 
-The WebSocket endpoint also permits the exact origin of `GH_OAUTH_REDIRECT_URI`,
-so the forwarded page can connect while other origins remain blocked. Without
-this setting, WebSocket connections are limited to the application's own origin.
+When this override is set, the SockJS endpoint explicitly allows the callback URL's HTTP(S) origin. Without the override, the endpoint defaults to same-origin access and OAuth uses the incoming request's base URL. Login and logout redirects are relative to support forwarded URLs.
 
-Without this override, the callback is derived from the incoming request's base URL.
-Internal login and logout redirects are relative so they remain on the forwarded
-browser URL rather than redirecting to the Codespace's localhost.
-Only the `read:user` scope is requested. SQLite stores GitHub IDs and usernames,
-not passwords or GitHub access tokens. Missing OAuth credentials prevent startup.
-Tests use dummy credentials and mocked GitHub identities; they do not contact GitHub.
+### Start the application
 
-### Run with Gradle
-
-Start the local Redis cache, then run the application:
+Optionally start the local Redis cache:
 
 ```bash
 docker compose up -d redis
+```
+
+Start Spring Boot:
+
+```bash
 gradle bootRun
 ```
 
-The application will start on `http://localhost:8080`
+Open [http://localhost:8080](http://localhost:8080) and select **Sign in with GitHub**.
 
-Sign in with GitHub. Another user must sign in once before they appear in the
-conversation selector. Select **Private: username** to exchange private messages,
-or **Public chat** to return to the shared room. Use **Refresh users** to discover
-new accounts. Recipients can be offline and read messages after their next login.
+Redis is not required for message persistence or history availability. Without a working Redis connection, public history reads fall back to SQLite.
 
-### Run Tests
+### Use the chat
+
+1. Select **Public chat** to send messages to all connected users.
+2. Select **Private: username** to exchange messages with another registered user.
+3. Use **Refresh users** if a user who has recently signed in does not appear.
+4. Select **Sign out** to end your authenticated session.
+
+A recipient does not need to be online when a private message is sent. They can select the conversation to retrieve their saved messages after signing in.
+
+To stop the optional Redis container:
+
+```bash
+docker compose down
+```
+
+## Configuration
+
+Application defaults are defined in [application.properties](src/main/resources/application.properties).
+
+| Setting | Default / purpose |
+| --- | --- |
+| `GH_OAUTH_CLIENT_ID` | Required GitHub OAuth client ID |
+| `GH_OAUTH_CLIENT_SECRET` | Required GitHub OAuth client secret |
+| `GH_OAUTH_REDIRECT_URI` | Optional external callback URL; otherwise derived from the request base URL |
+| `CHAT_DATABASE_URL` | `jdbc:sqlite:chat.db` |
+| `REDIS_HOST` | `localhost` |
+| `REDIS_PORT` | `6379` |
+| `SPRING_DATA_REDIS_PASSWORD` | Optional password for an external Redis instance |
+| `SERVER_PORT` | `8080` (Spring Boot default) |
+
+SQLite schema initialization runs at startup. The connection pool is limited to one connection, with a SQLite busy timeout of 5 seconds. Redis connection and operation timeouts are configured to 500 ms.
+
+The Compose file binds Redis to `127.0.0.1:6379`, sets a 64 MB memory limit for cached data and uses the allkeys-LRU eviction policy. It does not configure a persistent volume.
+
+## Architecture
+
+The application uses Spring MVC and Spring's in-process STOMP message broker, not a reactive WebFlux stack or an external message broker.
+
+```mermaid
+flowchart LR
+    Browser[Browser] <-->|HTTP and STOMP| Spring[Spring Boot / Tomcat]
+    Spring <-->|OAuth2| GitHub[GitHub]
+    Spring --> SQLite[(SQLite)]
+    Spring --> Redis[(Redis public history cache)]
+```
+
+The Kotlin code is organized by feature in [src/main/kotlin/com/chat](src/main/kotlin/com/chat):
+
+| Package | Responsibility |
+| --- | --- |
+| `config` | OAuth2 and WebSocket security, session lifecycle, STOMP broker, relative redirects and message error handling |
+| `web` | Login and chat page routing |
+| `user` | User directory, session API and persistent GitHub account identities |
+| `message` | Public messaging, history, SQLite repository and Redis cache |
+| `conversation` | Private messaging, participant-scoped history and SQLite repository |
+
+Controllers delegate to services and repositories. The public history service also uses the Redis cache component. Templates, CSS, JavaScript and the SQL schema are in [src/main/resources](src/main/resources).
+
+### Message delivery and storage
+
+- Public chat messages and join events are stored before they are broadcast to `/topic/public`.
+- Private messages are stored separately and delivered to the sender's and recipient's `/user/queue/private` subscriptions, including their other connected sessions.
+- Public history and each private conversation return the latest 100 stored records in ascending database ID order. SQLite retains older messages; the UI does not provide pagination.
+- The browser merges saved and live messages by message ID to avoid duplicate rendering.
+- Public history cache entries expire after 60 seconds. Keys include the database namespace and latest public message ID, so a new write selects a new cache key. Cache failures fall back to SQLite; private history does not use this cache.
+- Persistence failures prevent messages from being broadcast and are reported to the requesting session.
+
+The default SQLite database is `chat.db` in the working directory. It and its journal/WAL files are excluded from Git. Keep and back up the database to retain history across restarts. To relocate the database, set `CHAT_DATABASE_URL` to a SQLite JDBC URL whose parent directory already exists.
+
+### Interfaces
+
+All listed API endpoints and STOMP destinations require authentication.
+
+| HTTP endpoint | Purpose |
+| --- | --- |
+| `GET /api/session` | Current user and CSRF header/token for STOMP |
+| `GET /api/users` | Other registered users |
+| `GET /api/messages` | Recent public chat history |
+| `GET /api/conversations/{recipientId}/messages` | Recent private conversation with the authenticated user |
+
+STOMP connects through SockJS at `/chat-websocket`.
+
+| Destination | Purpose |
+| --- | --- |
+| `/app/chat.sendMessage` | Send public chat message |
+| `/app/chat.addUser` | Publish a join event |
+| `/app/chat.sendPrivateMessage` | Send private message |
+| `/topic/public` | Subscribe to public messages |
+| `/user/queue/private` | Subscribe to your private messages |
+| `/user/queue/errors` | Subscribe to errors for your session |
+
+## Security and limitations
+
+- GitHub OAuth2 requests the `read:user` scope. SQLite stores GitHub IDs and usernames, not passwords or OAuth access tokens. The application uses Spring Security's OAuth2 client handling.
+- Senders are derived from authenticated identities rather than trusted from client payloads. Private conversations are queried using the authenticated participant's ID.
+- STOMP subscriptions and sends are allowlisted; clients cannot publish directly to the broker or subscribe to arbitrary queues.
+- CSRF is enforced on STOMP CONNECT and HTTP logout. SockJS transport requests are exempt from HTTP CSRF checks so they can use the STOMP token instead.
+- WebSocket sessions are linked to HTTP sessions and closed on logout or session invalidation.
+- Private messages have server-side nonblank and 4,000-character validation, and must target another registered user. The browser also limits the input to 4,000 characters for public messages, but the public controller does not enforce this limit server-side.
+- Messages are rendered as text rather than HTML in the browser.
+- Private messages are access-controlled, not end-to-end encrypted. Message content is stored in plaintext in SQLite; protect the database and backups, and use HTTPS outside localhost.
+- The current implementation is intended for a single application instance. Redis is a cache, not a distributed STOMP broker, and the repository does not implement horizontal chat scaling.
+
+## Testing
+
+Run the Kotlin unit and integration tests:
 
 ```bash
 gradle test
 ```
 
-The client history-loading tests use Node.js's built-in test runner (Node.js 18+):
+The suite includes message persistence, cache fallback, private conversation access controls, STOMP authorization and CSRF, plus end-to-end HTTP and WebSocket sessions using a local stub OAuth provider. Tests use dummy credentials and do not require a live GitHub OAuth App or Redis service.
+
+Run the browser logic tests separately using Node.js:
 
 ```bash
 node --test src/test/javascript/main.test.js
 ```
 
-## Configuration
-
-Application settings can be modified in `src/main/resources/application.properties`:
-
-```properties
-server.port=8080
-spring.datasource.url=${CHAT_DATABASE_URL:jdbc:sqlite:chat.db}
-spring.data.redis.host=${REDIS_HOST:localhost}
-spring.data.redis.port=${REDIS_PORT:6379}
-```
-
-### Message persistence
-
-Chat messages and join events are stored in `chat.db` in the working directory
-before being broadcast. This file is ignored by Git; keep it to preserve history
-across application restarts. To move it, set `CHAT_DATABASE_URL` to a SQLite JDBC
-URL such as `jdbc:sqlite:/absolute/path/chat.db` (the parent directory must exist).
-
-On connection, the browser loads the latest 100 messages from `GET /api/messages`
-in chronological order and merges them with live messages without duplicates.
-SQLite retains all messages; the 100-message limit only applies to history reads.
-
-Redis caches history for 60 seconds. Cache keys include a database-specific
-namespace and the latest persisted message ID so separate databases do not share
-history and new writes do not reuse older history. Redis is not the source of
-truth: cache failures are logged and history falls back to SQLite. Database
-failures are not hidden, and messages that fail to persist are not broadcast.
-The cache does not need a persistent volume.
-
-Stop the local cache with `docker compose down`. If using an external Redis
-server, configure `REDIS_HOST`, `REDIS_PORT`, and, if needed, Spring's
-`spring.data.redis.password` property through your environment.
-
-### Private conversations
-
-Private messages are stored separately from public history in SQLite. They are
-never placed in the public Redis history cache or broadcast to `/topic/public`.
-The server derives the sender from the authenticated GitHub identity, persists
-the message, then delivers it to the sender's and recipient's `/user/queue/private`
-subscriptions (including their other connected sessions).
-
-`GET /api/conversations/{recipientId}/messages` returns the latest 100 messages
-between the authenticated user and that recipient, oldest first. Callers cannot
-supply another sender ID to read someone else's conversation. GitHub numeric IDs
-are used as identity keys so username changes do not lose conversation history.
-
-Messages are limited to 4000 characters; blank messages and unknown recipients are
-rejected through `/user/queue/errors`. The browser merges saved and live history
-without duplicates. Sign out using the **Sign out** button.
-Signing out or ending an HTTP session also closes its WebSocket connections.
-
-Private messages are access-controlled, not end-to-end encrypted. The database
-contains plaintext message content; protect the database file and its backups,
-and use HTTPS when exposing the app outside localhost.
-
-## WebSocket Configuration
-
-WebSocket is configured in `WebSocketConfig.kt` with:
-- Same-origin WebSocket connections (plus the configured callback origin) and authenticated STOMP destinations
-- CSRF protection on STOMP CONNECT and HTTP logout
-- SockJS fallback for browser compatibility
-- STOMP protocol for message routing
+These tests cover public and private history merging, deduplication, private message routing, late history responses and history-fetch errors.
 
 ## Development
 
-### Spring Boot DevTools
-
-DevTools is enabled for `gradle bootRun` and excluded from the packaged application.
-It restarts the application when compiled classes change. After editing Kotlin
-sources, compile them from another terminal:
+Spring Boot DevTools is included in the development configuration. During `gradle bootRun`, compile modified Kotlin sources from another terminal with:
 
 ```bash
 gradle classes
 ```
 
-DevTools also disables template caching during development and provides a
-LiveReload server for browsers with a LiveReload extension.
-
-### Code Quality
-
-The project uses:
-- Kotlin language for type safety
-- Spring Boot conventions
-- Error Prone compiler for bug detection
-- JUnit 5 for testing
-
-### IDE Setup
-
-For IntelliJ IDEA:
-1. Ensure Kotlin plugin is installed
-2. Mark `src/main/kotlin` as Sources Root
-3. Mark `src/test/kotlin` as Test Sources Root
-4. Enable Gradle delegation in Build Tools settings
-
-## Planned Features
-
-- [x] GitHub authentication and message authorization
-- [x] Message persistence
-- [ ] User profiles
-- [x] Private messaging
-- [x] Recent message history
-
-## Technologies
-
-| Technology | Version | Purpose |
-|-----------|---------|---------|
-| Spring Boot | 4.0.0 | Web framework |
-| Kotlin | 2.2.0 | Language |
-| Gradle | 9.x | Build tool |
-| SQLite JDBC | 3.50.3.0 | Persistent message storage |
-| Redis | 7.4 (local Compose) | Recent-history cache |
-| Spring Security OAuth2 Client | Spring Boot managed | GitHub sign-in |
-| SockJS | 1.3.0 | WebSocket fallback |
-| STOMP | 2.3.3 | Message protocol |
+The Gradle build configures Error Prone for Java compilation; it is not a Kotlin static analysis tool.
 
 ## License
 
-This project is open source and available under the MIT License.
+This project is released under the [MIT License](LICENSE).
